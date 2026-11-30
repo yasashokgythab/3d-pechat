@@ -133,7 +133,6 @@ footer{background:#fff;border-top:1px solid var(--border);padding:22px 16px;text
       <button data-nav="home" class="active">Главная</button>
       <button data-nav="upload">Свой файл</button>
       <button data-nav="orders" id="navOrders" class="hidden">Мои заказы</button>
-      <button data-nav="admin" id="navAdmin" class="hidden">Админ</button>
       <button id="authBtn">Войти</button>
     </nav>
   </div>
@@ -195,30 +194,37 @@ footer{background:#fff;border-top:1px solid var(--border);padding:22px 16px;text
   <!-- ================= МОИ ЗАКАЗЫ ================= -->
   <section id="view-orders" class="hidden">
     <h1>Мои заказы</h1>
-    <p class="sub">Здесь видны только ваши заказы (по вашему нику). Оплата — кнопкой на Авито, после возврата введите номер на главной.</p>
+    <p class="sub">Здесь видны только ваши заказы (по вашему контакту: телефон / Email / Авито). Оплата — кнопкой на Авито.</p>
 <button class="btn ghost small" onclick="window.location.reload()">Обновить</button>
     <div id="myOrdersList" style="margin-top:18px"></div>
-  </section>
-
-  <!-- ================= АДМИНКА ================= -->
-  <section id="view-admin" class="hidden">
-    <h1>Админка</h1>
-    <p class="sub">Список всех заказов из этого браузера (localStorage). Статус можно менять вручную.</p>
-    <div class="table-scroll" style="margin-top:18px"><table>
-      <thead><tr><th>№</th><th>Клиент</th><th>Товар / файл</th><th>Цена</th><th>Статус</th><th>Действия</th></tr></thead>
-      <tbody id="adminTableBody"></tbody>
-    </table></div>
   </section>
 </main>
 <footer>🖨️ 3D-печать <span id="ownerName2"></span> • Оплата через Авито • Финальную цену подтверждает человек после проверки модели</footer>
 
-<!-- Модалка входа по нику -->
+<!-- Модалка авторизации (вход / регистрация) -->
 <div class="overlay hidden" id="loginModal">
-  <div class="modal">
-    <h3>Войти по нику</h3>
-    <p class="sub" style="margin-bottom:14px">Пароль не нужен для прототипа. Ник сохраннится в этом браузере и будет привязан к вашим заказам.</p>
-    <div class="field"><label for="loginName">Ваш ник</label><input id="loginName" maxlength="40" placeholder="Например: Sasha"></div>
-    <div class="row"><button class="btn block" id="loginBtn">Войти</button><button class="btn ghost block" id="loginCancel">Отмена</button></div>
+  <div class="modal" style="max-width:400px">
+    <h3 id="authTitle">Вход</h3>
+    <div class="field" style="margin-bottom:10px">
+      <label for="authEmail">Email</label>
+      <input id="authEmail" type="email" placeholder="you@mail.ru">
+    </div>
+    <div class="field" style="margin-bottom:14px">
+      <label for="authPassword">Пароль</label>
+      <input id="authPassword" type="password" placeholder="••••••••">
+    </div>
+    <div class="field" id="authContactField" style="margin-bottom:14px;display:none">
+      <label for="authContact">Ваш контакт (телефон / Авито)</label>
+      <input id="authContact" placeholder="+7 999 123-45-67">
+    </div>
+    <div class="row" style="margin-bottom:10px">
+      <button class="btn block" id="authActionBtn">Войти</button>
+    </div>
+    <div class="row" style="justify-content:center;gap:8px">
+      <button class="btn ghost small" id="toggleAuth">Нет аккаунта? Создать</button>
+      <button class="btn ghost small" id="authClose">Отмена</button>
+    </div>
+    <div id="authMsg" style="color:var(--danger);font-size:13px;margin-top:10px;text-align:center;min-height:16px"></div>
   </div>
 </div>
 
@@ -248,6 +254,7 @@ footer{background:#fff;border-top:1px solid var(--border);padding:22px 16px;text
 <script src="https://unpkg.com/three@0.160.0/build/three.min.js"></script>
 <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
 <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-database.js"></script>
+<script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-auth.js"></script>
 <script>
 (function(){
 "use strict";
@@ -256,7 +263,7 @@ const CONFIG={
   ownerName:"Саша", // замени на своё имя/ник
   avitoUrl:"https://www.avito.ru/geo-sankt-peterburg/bytovaya_electronika?q=3d+pechat", // TODO: вставь ссылку на своё объявление
   pricePerCm3:9,          // ₽ за 1 см³ модели
-  minOrder:199,           // минимальный заказ, ₽
+  minOrder:1,           // минимальный заказ, ₽
   adminSecret:"admin2026",// фраза для скрытой админки (см. внизу)
   maxFileMB:50
 };
@@ -264,6 +271,7 @@ const CONFIG={
 /* ================= FIREBASE ================= */
 /* Вставь свои данные из консоли Firebase (Project settings → Your apps → Config) */
 let firebaseDb = null;
+let firebaseAuth = null;
 let firebaseReady = false;
 
 try {
@@ -277,6 +285,7 @@ try {
     appId: "1:272164736942:web:708e649a47f8aa84c6423f"
   });
   firebaseDb = firebase.database().ref("orders");
+  firebaseAuth = firebase.auth();
   firebaseReady = true;
   console.log("Firebase подключён");
 } catch (e) {
@@ -299,19 +308,10 @@ function init(){
   document.getElementById("ownerName").textContent=" — "+CONFIG.ownerName;
   document.getElementById("ownerName2").textContent=" — "+CONFIG.ownerName;
   const logoBtn=document.getElementById("logoBtn");
-  let clicks=0,timer=null;
   logoBtn.addEventListener("click",()=>{
-    clicks++;
-    if(clicks===1) timer=setTimeout(()=>{clicks=0;},400);
-    if(clicks===3){
-      clearTimeout(timer); clicks=0;
-      db.admin=true; store.save(db);
-      showView("admin");
-      toast("Скрытый режим админа включён (тройной клик по лого)");
-    }
+    showView("home");
   });
   renderMyOrders();
-  renderAdminTable();
   updateHeader();
   bindGlobal();
   // при любом изменении в базе — перерисовываем таблицу админа
@@ -321,7 +321,6 @@ if (firebaseReady) {
     const ordersArray = Object.keys(data).map(k => data[k]);
     db.orders = ordersArray;
     store.save(db);
-    renderAdminTable();
     renderMyOrders();
   });
 }
@@ -354,7 +353,6 @@ function showView(name){
   document.querySelectorAll("nav button[data-nav]").forEach(b=>{
     b.classList.toggle("active", b.dataset.nav===name);
   });
-  if(name==="admin") renderAdminTable();
   if(name==="orders") renderMyOrders();
   window.scrollTo(0,0);
 }
@@ -363,10 +361,8 @@ function updateHeader(){
   const isLogged=!!currentUser;
   const authBtn=document.getElementById("authBtn");
   const navOrders=document.getElementById("navOrders");
-  const navAdmin=document.getElementById("navAdmin");
-  authBtn.textContent=isLogged?"Выйти ("+currentUser+")":"Войти";
+  authBtn.textContent=isLogged?"Выйти ("+(db.user||currentUser)+")":"Войти";
   navOrders.classList.toggle("hidden",!isLogged);
-  navAdmin.classList.toggle("hidden",!(isLogged && db.admin));
   const currentView=Array.from(document.querySelectorAll("main section"))
     .find(s=>!s.classList.contains("hidden"))?.id.replace("view-","")||"home";
   document.querySelectorAll("nav button[data-nav]").forEach(b=>{
@@ -583,7 +579,7 @@ document.getElementById("createOrderBtn")?.addEventListener("click",()=>{
   }
   const id=Math.floor(100000+Math.random()*900000).toString();
   const order={
-    id, client:currentUser, status:"new", created:Date.now(),
+    id, client:currentUser, clientName:db.user||"", status:"new", created:Date.now(),
     contact, comment:comment||"—",
     productId:uploadedFile.productId||null,
     productName:uploadedFile.productName||"Свой файл",
@@ -617,20 +613,69 @@ function uploadFileReset(){
 }
 
 
-/* ================= ВХОД / ВЫХОД ================= */
-document.getElementById("loginBtn")?.addEventListener("click",()=>{
-  const name=document.getElementById("loginName").value.trim();
-  if(!name){toast("Введите ник");return;}
-  currentUser=name; db.user=name; store.save(db);
-  document.getElementById("loginModal").classList.add("hidden");
-  updateHeader(); renderMyOrders(); toast("Вы вошли как "+name);
+/* ================= АВТОРИЗАЦИЯ (Firebase Auth) ================= */
+let isRegisterMode = false;
+
+function setAuthMsg(msg){
+  document.getElementById("authMsg").textContent = msg;
+}
+
+document.getElementById("toggleAuth")?.addEventListener("click",()=>{
+  isRegisterMode = !isRegisterMode;
+  document.getElementById("authTitle").textContent = isRegisterMode ? "Регистрация" : "Вход";
+  document.getElementById("authActionBtn").textContent = isRegisterMode ? "Создать аккаунт" : "Войти";
+  document.getElementById("authContactField").style.display = isRegisterMode ? "block" : "none";
+  setAuthMsg("");
 });
-document.getElementById("loginCancel")?.addEventListener("click",()=>{
+
+document.getElementById("authClose")?.addEventListener("click",()=>{
   document.getElementById("loginModal").classList.add("hidden");
+  setAuthMsg("");
 });
-document.getElementById("authBtn")?.addEventListener("click",()=>{
-  if(currentUser){ currentUser=null; db.user=null; store.save(db); updateHeader(); toast("Вы вышли"); }
-  else document.getElementById("loginModal").classList.remove("hidden");
+
+document.getElementById("authActionBtn")?.addEventListener("click",()=>{
+  const email = document.getElementById("authEmail").value.trim();
+  const password = document.getElementById("authPassword").value.trim();
+  const contact = document.getElementById("authContact").value.trim();
+  if(!email || !password){setAuthMsg("Заполните email и пароль");return;}
+  if(isRegisterMode && !contact){setAuthMsg("Укажите контакт");return;}
+
+  const promise = isRegisterMode
+    ? firebaseAuth.createUserWithEmailAndPassword(email, password)
+    : firebaseAuth.signInWithEmailAndPassword(email, password);
+
+  promise.then(async userCred=>{
+    const user = userCred.user;
+    if(isRegisterMode && contact){
+      await firebaseDb.child("users/"+user.uid).set({contact, email, created:Date.now()});
+    }
+    document.getElementById("loginModal").classList.add("hidden");
+    setAuthMsg("");
+    toast("Авторизация прошла");
+  }).catch(err=>{
+    setAuthMsg(err.message || "Ошибка авторизации");
+  });
+});
+
+/* Следим за состоянием авторизации */
+firebaseAuth.onAuthStateChanged(user=>{
+  if(user){
+    currentUser = user.uid; // привязываем заказы к uid
+    // подгружаем контакт пользователя из базы
+    firebaseDb.child("users/"+user.uid).once("value").then(snap=>{
+      const u = snap.val() || {};
+      db.user = u.contact || user.email;
+      store.save(db);
+      updateHeader();
+      renderMyOrders();
+    });
+  } else {
+    currentUser = null;
+    db.user = null;
+    store.save(db);
+    updateHeader();
+    renderMyOrders();
+  }
 });
 
 /* ================= МОИ ЗАКАЗЫ ================= */
@@ -688,4 +733,3 @@ bindUpload();
 </script>
 </body>
 </html>
-
