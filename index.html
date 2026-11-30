@@ -628,6 +628,15 @@ document.getElementById("toggleAuth")?.addEventListener("click",()=>{
   setAuthMsg("");
 });
 
+document.getElementById("authBtn")?.addEventListener("click",()=>{
+  if(currentUser){
+    firebaseAuth.signOut();
+    return;
+  }
+  document.getElementById("loginModal").classList.remove("hidden");
+  setAuthMsg("");
+});
+
 document.getElementById("authClose")?.addEventListener("click",()=>{
   document.getElementById("loginModal").classList.add("hidden");
   setAuthMsg("");
