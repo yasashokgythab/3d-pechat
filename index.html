@@ -246,18 +246,43 @@ footer{background:#fff;border-top:1px solid var(--border);padding:22px 16px;text
 </div>
 
 <script src="https://unpkg.com/three@0.160.0/build/three.min.js"></script>
+<script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
+<script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-database.js"></script>
 <script>
 (function(){
 "use strict";
 /* ================= CONFIG: меняй здесь ================= */
 const CONFIG={
-  ownerName:"[Твоё имя]", // замени на своё имя/ник
+  ownerName:"Саша", // замени на своё имя/ник
   avitoUrl:"https://www.avito.ru/geo-sankt-peterburg/bytovaya_electronika?q=3d+pechat", // TODO: вставь ссылку на своё объявление
   pricePerCm3:9,          // ₽ за 1 см³ модели
   minOrder:199,           // минимальный заказ, ₽
   adminSecret:"admin2026",// фраза для скрытой админки (см. внизу)
   maxFileMB:50
 };
+
+/* ================= FIREBASE ================= */
+/* Вставь свои данные из консоли Firebase (Project settings → Your apps → Config) */
+let firebaseDb = null;
+let firebaseReady = false;
+
+try {
+  firebase.initializeApp({
+    apiKey: "AIzaSyDc1u91dAEPEMX60jMnRtX8uToh-hcCzM8",
+    authDomain: "trid-pechat.firebaseapp.com",
+    databaseURL: "https://trid-pechat-default-rtdb.firebaseio.com",
+    projectId: "trid-pechat",
+    storageBucket: "trid-pechat.appspot.com",
+    messagingSenderId: "272164736942",
+    appId: "1:272164736942:web:708e649a47f8aa84c6423f"
+  });
+  firebaseDb = firebase.database().ref("orders");
+  firebaseReady = true;
+  console.log("Firebase подключён");
+} catch (e) {
+  console.warn("Firebase не инициализирован:", e);
+}
+
 const $=id=>document.getElementById(id);
 const fmt=n=>Math.round(n).toLocaleString("ru-RU")+" ₽";
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -289,6 +314,18 @@ function init(){
   renderAdminTable();
   updateHeader();
   bindGlobal();
+  // при любом изменении в базе — перерисовываем таблицу админа
+if (firebaseReady) {
+  firebaseDb.on("value", snapshot => {
+    const data = snapshot.val() || {};
+    const ordersArray = Object.keys(data).map(k => data[k]);
+    db.orders = ordersArray;
+    store.save(db);
+    renderAdminTable();
+    renderMyOrders();
+  });
+}
+
   const savedView=sessionStorage.getItem("lastView");
   if(savedView && document.getElementById("view-"+savedView)){
     showView(savedView);
@@ -556,6 +593,10 @@ document.getElementById("createOrderBtn")?.addEventListener("click",()=>{
     paid:false
   };
   db.orders.push(order); store.save(db);
+  // пишем в общую базу, чтобы админ видел заказ с любого устройства
+if (firebaseReady) {
+  firebaseDb.child(id).set(order).catch(err => console.error("Firebase save error:", err));
+}
   document.getElementById("orderModal").classList.add("hidden");
   document.getElementById("successNum").textContent=id;
   document.getElementById("avitoPayBtn").href=CONFIG.avitoUrl;
@@ -647,5 +688,4 @@ bindUpload();
 </script>
 </body>
 </html>
-
 
